@@ -1,0 +1,97 @@
+# ============================================================================
+# QuantaCore Financial Intelligence Platform — Docker Compose
+# ============================================================================
+
+version: "3.9"
+
+services:
+  # ── QuantaCore API ───────────────────────────────────────────────────
+  quantacore-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: quantacore-api
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./checkpoints:/app/checkpoints
+      - ./reports:/app/reports
+      - ./logs:/app/logs
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    networks:
+      - quantacore-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ── Neo4j ────────────────────────────────────────────────────────────
+  neo4j:
+    image: neo4j:5.24-community
+    container_name: quantacore-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/quantacore2026
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*
+      NEO4J_dbms_memory_heap_max__size: 1G
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    networks:
+      - quantacore-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── Prometheus ───────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.54.0
+    container_name: quantacore-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - quantacore-net
+    restart: unless-stopped
+
+  # ── Grafana ──────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: quantacore-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: quantacore2026
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana:/etc/grafana/provisioning/dashboards:ro
+    networks:
+      - quantacore-net
+    restart: unless-stopped
+
+networks:
+  quantacore-net:
+    driver: bridge
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  prometheus_data:
+  grafana_data:
